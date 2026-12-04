@@ -1,3 +1,9 @@
+<p align="center">
+Middle Tennessee State University<br>
+ENGR 3540: Feedback Control<br>
+Fall 2026
+</p>
+
 # Mecanum PID Path Following
 
 Path following for a four-wheel mecanum robot with **one PID controller** on the cross-track
