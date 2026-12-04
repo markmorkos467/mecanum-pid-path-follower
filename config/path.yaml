@@ -1,0 +1,58 @@
+# Paths for the robot to follow (src/reference/path.py) and how it moves along them
+# (src/reference/tracker.py). A run uses a preset (circle, square, rectangle, racetrack, figure8, line) or
+# a file drawn in the web page (paths/<name>.yaml). A path file can set its own speed and laps.
+#
+# How the robot follows a path (no clock, no look-ahead, no feedforward of the path's shape):
+#   every step, find the path point CLOSEST to the robot. There the path has a direction t
+#   (tangent) and a sideways direction n (normal, to the left of travel).
+#     along t:  drive at `speed` (ramped up at the start, braked to a stop at the end)
+#     along n:  the position PID (pid.yaml) on the cross-track error, the signed distance to
+#               the path (+ = the path is to the robot's left)
+#   At the end of the path, the target becomes the end point itself and the same PID holds the
+#   robot there (x and y) for end_hold_s.
+
+speed: 0.3             # m/s along the path
+accel: 2.5             # m/s^2: how fast `speed` is reached at the start and braked at the end.
+                       # The robot reached 3.7-4.1 m/s^2 (95th percentile) in unstable ZN runs;
+                       # 2.5 leaves headroom for the PID.
+laps: 1                # times around a closed path
+smoothing: 0.0005      # spline smoothing for drawn paths (m^2 per point; 0 = through every point)
+min_speed: 0.2         # m/s. Floor on the speed along the path, also while braking at the end. The
+                       # open-loop wheels don't turn below ~0.10 m/s driving forward (static
+                       # friction, measured) and more when strafing (rollers): braking to 0
+                       # stalled the robot ~3.5 cm short of the end; 0.12 still stalled strafing.
+end_hold_s: 2.0        # s. Hold the end point this long, to see the robot settle
+
+# Where to search for the closest point: this far behind / ahead of the last one. A short
+# window keeps the robot on the right branch where the path crosses or comes near itself (a
+# figure 8). Ahead must exceed what the robot travels in one step (speed / rate_hz).
+search_back: 0.05      # m
+search_ahead: 0.30     # m
+
+# Getting to the path: a run first drives in a straight line to the entry point (the nearest
+# point of a closed path, which then starts there; the first point of an open one). This is a
+# plain P controller with its own gentle gain, NOT the tuned PID: a high test gain (Ziegler-
+# Nichols) would oscillate around the entry point. Left out of the metrics.
+entry:
+  kp: 2.0              # 1/s
+  speed: 0.3           # m/s, at most
+  radius: 0.01         # m. Within this of the entry point -> start following the path
+  max_dist: 3.0        # m. Refuse a longer drive (a sign the pose or the path is wrong)
+  offset: 0.0          # m. Enter this far to the LEFT of the path (+) or right (-), so the run
+                       # starts with a cross-track step: the Ziegler-Nichols test (zn_tune.py)
+
+presets:               # must fit inside safety.yaml and stay clear of the obstacles in web.yaml.
+                       # Clearances below: from the robot's corners (half-diagonal 0.23 m, any heading).
+  circle: {radius: 1.2, center: [0.55, 0.0]}   # 0.35 m to the obstacles, 0.37 m to the stop line.
+  square: {side: 1.5, corner_radius: 0.25, center: [0.0, 0.0]}
+  rectangle: {width: 3.5, height: 1.5, corner_radius: 0.3, center: [0.0, 0.0]}   # x +-1.75, y +-0.75 m,
+                       # 9.5 m long. 0.39 m to the obstacles, 0.37 m to the stop line.
+  racetrack: {straight: 2.2, end_radius: 0.6, s_radius: 0.6, s_angle_deg: 45, center: [0.0, -0.3]}
+                       # For 1 m/s and above (the rectangle's r 0.3 m corners are too sharp
+                       # there): a 2.2 m straight at y = -0.9, 180 deg ends of r 0.6, an S-bend on
+                       # top (r 0.6, bulges to y = +0.65). x +-1.7 m, 8.4 m long. Robot corners:
+                       # 0.24 m to the -y obstacle, 0.59 m to the +y one, 0.42 m to the stop line.
+  figure8: {size: 1.7, center: [0.0, 0.0]}   # x +-1.7, y +-0.85 m, 10.4 m long. 0.42 m to the
+                       # safety stop line and the floor obstacles.
+  line: {length: 3.6, angle_deg: 0.0, center: [0.0, 0.0]}   # angle 0: along +x; 90: along +y.
+                       # The Ziegler-Nichols test line: long enough for ~15 oscillation periods.

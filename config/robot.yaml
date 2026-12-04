@@ -1,0 +1,34 @@
+# Physical parameters of the robot.
+#
+# Lengths are stored in INCHES because that is how they were measured.
+# src/config.py converts them to meters, because all the math in this
+# project uses SI units (meters, seconds, radians). Mixing units is one of the
+# most common bugs in robotics code, so the conversion happens in exactly one place.
+#
+# 97 mm mecanum wheels, 44.9 mm wide; 15 in from the front edge of the front wheels to the back
+# edge of the back wheels; 10 5/16 in from the outside edge of the left wheels to the outside
+# edge of the right wheels.
+
+wheel_radius_in: 1.9094   # 97 mm diameter / 2 = 48.5 mm
+wheelbase_in: 11.181      # center of front wheel to center of back wheel. The measurement was
+                          # 15 in edge to edge, which includes half a wheel (48.5 mm) at each end:
+                          # 15 - 97 mm (3.819 in) = 11.181 in.
+track_outer_in: 10.3125   # outside edge of the left wheel to outside edge of the right wheel (10 5/16 in)
+wheel_width_in: 1.7677    # 44.9 mm. The kinematics need the distance between wheel CENTERS,
+                          # which is track_outer - wheel_width = 8.545 in.
+# => lx = 0.142 m (center to front axle), ly = 0.1085 m (center to wheel center line)
+
+# Maximum wheel spin speed the controller is allowed to command, in rad/s. If a command asks
+# for more, all four wheels are scaled down together (models/kinematics.py scale_to_limit).
+# Motors: 37GB-520, 12 V, 1:30 gearbox, 11000 RPM before the gearbox
+#   -> 11000 / 30 = 367 RPM = 38.4 rad/s at the wheel with no load (1.86 m/s).
+# 38.4 rad/s is 100% duty (roboclaw.yaml qpps 2200), the most an open-loop duty command can
+# give. A limit above 100% duty would let each wheel clip on its own (bending the direction)
+# instead of all four scaling down together. Under load and on a battery below 12 V the real
+# top speed is lower (at 1.0 m/s commanded the robot moved 0.78-0.88 m/s).
+wheel_speed_max_rad_s: 38.4
+
+# Wheel encoder counts per WHEEL turn (quadrature, all 4 edges counted by the RoboClaw):
+# 3 pulses per motor turn on each channel x 4 edges x 30 (gearbox) = 360. Measured: one wheel
+# driven for 5 counted turns gave 1792 counts. Must match roboclaw.yaml: encoder_counts_per_rev.
+encoder_counts_per_rev: 360

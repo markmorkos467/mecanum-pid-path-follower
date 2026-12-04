@@ -1,0 +1,35 @@
+# The position PID (src/control/position_pid.py): the ONLY feedback controller.
+# One gain set, used for every direction the robot is pushed:
+#   on the path:  PID on the cross-track error (signed distance to the path), pushing the robot
+#                 sideways toward the line while it drives along it at path.yaml `speed`
+#   at a point:   the same gains on x and y (the end of a path, and step-target tests)
+#
+# No feedforward, no heading control (omega is always 0), no wheel-speed loop in the
+# RoboClaws (roboclaw.yaml sends duty cycle, open loop).
+#
+# Units: meters of error -> m/s of correction. kp in 1/s, ki in 1/s^2, kd in s (m/s per m/s).
+# Rule of thumb for P on an integrator: an error shrinks with time constant 1/kp seconds.
+#
+# Tuning: Ziegler-Nichols ultimate-gain method, python scripts/zn_tune.py (docs in the file).
+#
+# Override any value for one run without editing this file:
+#     python scripts/run_sim.py --preset circle --set kp=6 --set ki=10
+
+rate_hz: 50            # control steps per second. RoboClaw I/O takes ~2 ms, OptiTrack ~120 Hz.
+
+# Tuned on the real robot at 1.0 m/s on a full battery: Ziegler-Nichols Ku = 16.5 1/s, Tu = 0.80 s
+# (forward and strafe axes agree), with the ratios found in the simulator study:
+#     kp = 0.52 Ku,  Ti = kp/ki = 2.2 Tu,  Td = kd/kp = 0.18 Tu
+# (between Tyreus-Luyben and the classic ZN PID). Real results at 1.0 m/s: step overshoot 13%,
+# circle 0.94 cm, racetrack 2.8 cm, figure 8 5.3 cm RMS cross-track error.
+# Ku depends on speed (20 at 0.6 m/s, 15.3 at 1.25) and on the battery (open-loop duty): kp = 0.52 Ku
+# leaves a gain margin of ~1.9x for that.
+kp: 8.58             # 1/s.   0.52 Ku: below ZN PID's 0.6 Ku, for margin (Ku moves with speed and battery)
+ki: 4.87             # 1/s^2. Ti = 1.76 s (2.2 Tu): a slow I. Faster I = more overshoot (the plant is
+                     #        already an integrator, so any I term makes a step overshoot)
+kd: 1.24             # s.     Td = 0.14 s: damps the overshoot the delays cause
+out_limit: 0.4         # m/s. Largest correction the PID may command (and the speed of a long
+                       # move to a point, where the P term saturates)
+i_limit: 0.2           # m/s. Largest correction the I term alone may command (anti-windup)
+d_filter_tau: 0.02     # s. Low-pass filter on the D term (OptiTrack noise). Keep it well under
+                       # Tu / 8 (ZN's derivative time), or the filter eats the D action.

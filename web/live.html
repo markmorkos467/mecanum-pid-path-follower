@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Run</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <nav><a href="/" data-page="runs">Runs</a><a href="/draw" data-page="draw">Draw</a><a href="/live" data-page="live">Live</a></nav>
+  <span id="status" class="muted">waiting for a run...</span>
+</header>
+<main class="layout five wide">
+  <div class="col-wheels">
+    <div class="panel">
+      <h2>Wheel speeds (rad/s)</h2>
+      <div class="wheels" id="wheels"></div>
+      <div class="stat" style="margin-top:8px"><span>Peak speed / limit</span><b id="w-peak">-</b></div>
+      <div class="stat"><span>Inner-loop error RMS</span><b id="w-err">-</b></div>
+      <h2 style="margin-top:12px">Measured (solid) vs commanded (dashed)</h2>
+      <canvas class="strip" id="w-strip" style="height:140px"></canvas>
+      <div class="legend" id="w-legend"></div>
+      <p class="muted" style="margin:6px 0 0;font-size:12px">Laid out like the robot seen from above, front up.
+        Big number: measured by the encoder; small: commanded by the PID. The bar shows both against the
+        speed limit (robot.yaml), + = rolling forward. The wheels run open loop (duty cycle): measured lags
+        the command (motor lag, ~0.1 s) and settles below it (load, battery).</p>
+    </div>
+  </div>
+  <div class="col-drive">
+    <div class="panel" id="drive-panel"></div>
+    <div class="panel">
+      <h2>Motor battery</h2>
+      <div id="b-body">
+        <div class="big" id="b-now">-</div>
+        <div class="stat" style="margin-top:6px"><span>Front / rear RoboClaw</span><b id="b-each">-</b></div>
+        <div class="stat"><span>Lowest this run</span><b id="b-min">-</b></div>
+        <canvas class="strip" id="b-strip" style="height:80px;margin-top:8px"></canvas>
+        <p class="muted" style="margin:6px 0 0;font-size:12px">Read once a second. It dips when the motors pull
+          hard (the battery's internal resistance). <span id="b-limit">The cut-off</span>, where the RoboClaws stop
+          the motors, shows as a dashed line once the voltage gets near it.</p>
+      </div>
+      <p class="muted" id="b-none" style="display:none;margin:0">Simulation: no battery.</p>
+    </div>
+  </div>
+  <div class="col-floor">
+    <canvas class="floor" id="floor"></canvas>
+    <p class="muted" style="margin:8px 2px">Dashed: the drawn path. Trail: where the robot went, colored by its distance
+      from the path (blue on the line, red 5 cm or more off). Triangle: the robot and the way it faces. Pink outline: where OptiTrack sees the robot right now, run or not; its dotted trail shows the last
+      half minute (handy when driving with the keys).
+      Following the path: the dashed line joins the robot to the closest point of the path, the one the PID
+      measures its error from. Driving to the entry point or holding the end: the ring is that target.</p>
+  </div>
+  <div class="col-run">
+    <div class="panel">
+      <h2>Run</h2>
+      <div id="label" class="mono" style="margin-bottom:8px">-</div>
+      <div class="stat"><span>Mode</span><b id="s-mode">-</b></div>
+      <div class="stat"><span>Speed</span><b id="s-speed">-</b></div>
+      <div class="stat"><span>Time</span><b id="s-t">-</b></div>
+      <div class="stat"><span>Distance from path now</span><b id="s-ct">-</b></div>
+      <div class="stat"><span>Distance from path RMS / max</span><b id="s-ct2">-</b></div>
+      <div class="stat"><span>Heading drift now</span><b id="s-eh">-</b></div>
+      <div class="stat"><span>Heading drift RMS / max</span><b id="s-eh2">-</b></div>
+      <div id="end" style="margin-top:10px"></div>
+    </div>
+    <div class="panel">
+      <h2>Controller</h2>
+      <div class="stat"><span>Type</span><b id="c-type">-</b></div>
+      <div class="stat"><span>Rate</span><b id="c-rate">-</b></div>
+      <div id="c-gains" style="margin-top:8px"></div>
+      <p class="muted" id="c-note" style="margin:6px 0 0;font-size:12px"></p>
+    </div>
+    <div class="panel">
+      <h2>OptiTrack</h2>
+      <div id="m-body">
+        <div class="stat"><span>Frame rate (last 1 s)</span><b id="m-rate">-</b></div>
+        <div class="stat"><span>Frames received / rejected</span><b id="m-count">-</b></div>
+        <div class="stat"><span>Longest gap: now / this run</span><b id="m-gap">-</b></div>
+        <div class="stat"><span>Gaps over 100 ms / over stop limit</span><b id="m-gaps">-</b></div>
+        <h2 style="margin-top:12px">Longest gap between frames (ms)</h2>
+        <canvas class="strip" id="gap-strip"></canvas>
+        <p class="muted" style="margin:6px 0 0;font-size:12px">Motive sends ~120 frames/s, so frames should
+          arrive every ~8 ms. Rejected = Motive lost the markers (untracked or frozen pose). The dashed line is the
+          stale-pose limit: a gap that long stops the robot.</p>
+      </div>
+      <p class="muted" id="m-none" style="display:none;margin:0">Simulation: no OptiTrack.</p>
+    </div>
+  </div>
+  <div class="col-errors">
+    <div class="panel">
+      <h2>Distance from path (cm)</h2>
+      <canvas class="strip" id="ct-strip"></canvas>
+      <h2 style="margin-top:12px">Heading drift from the start (deg, not controlled)</h2>
+      <canvas class="strip" id="eh-strip"></canvas>
+    </div>
+  </div>
+</main>
+<script src="/static/floor.js"></script>
+<script src="/static/drive.js"></script>
+<script>
+nav("live");
+const $ = id => document.getElementById(id);
+const floor = new Floor($("floor"));
+let run = null, pts = [], since = 0, staleMs = 250, wMax = 20, batt = {};
+fetch("/api/config").then(r => r.json()).then(c => {
+  floor.safety = c.safety; floor.setRoom(c.web);
+  floor.showPose({ pollMs: (c.web || {}).pose_poll_ms, trail: (c.web || {}).pose_trail_s });
+  if (c.safety && c.safety.max_stale_time) staleMs = 1000 * c.safety.max_stale_time;
+  if (c.wheel_speed_max) wMax = c.wheel_speed_max;
+  batt = c.battery || {};
+  draw();
+});
+
+function poll() {
+  fetch("/api/live?since=" + since).then(r => r.json()).then(d => {
+    if (!d.run) { setTimeout(poll, 500); return; }
+    if (!run || d.run.run !== run.run) { pts = []; since = 0; }
+    run = d.run;
+    if (d.since === since) { pts = pts.concat(d.points); since = d.total; }
+    draw(); setTimeout(poll, run.ended ? 1000 : 120);
+  }).catch(() => setTimeout(poll, 1000));
+}
+function rms(a) { return a.length ? Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length) : NaN; }
+function draw() {
+  floor.background();
+  if (!run) return;
+  if (run.path && run.path.xy) floor.line(run.path.xy, css("--path"), 2, [7, 5]);
+  for (let i = 1; i < pts.length; i++)
+    floor.line([[pts[i - 1][1], pts[i - 1][2]], [pts[i][1], pts[i][2]]], heat(pts[i][7] / 5), 3);
+  const last = pts[pts.length - 1];
+  if (last) {
+    floor.robot(last[1], last[2], last[3], css("--accent"));
+    if (last[16] === 1) {   // following: a line to the closest path point (where e_ct is measured)
+      floor.line([[last[1], last[2]], [last[4], last[5]]], css("--warn"), 1.5, [3, 3]);
+      floor.dot(last[4], last[5], 4, css("--warn"), css("--panel"));
+    } else floor.dot(last[4], last[5], 6, null, css("--muted"));
+  }
+  $("label").textContent = (run.simulated ? "[simulation] " : "") + (run.label || "");
+  const ct = pts.map(p => p[7]), eh = pts.map(p => p[8]);
+  const P = run.path || {};
+  $("s-mode").textContent = last ? (["driving to the entry point", "following the path", "holding the end point"][last[16]] || "-") : "-";
+  const vnow = last && fin(last[17]) ? ` (now ${last[17].toFixed(2)})` : "";
+  $("s-speed").textContent = P.speed ? `${P.speed} m/s along the path${vnow}` : "-";
+  $("s-t").textContent = last ? `${last[0].toFixed(1)} / ${(run.duration || 0).toFixed(1)} s` : "-";
+  $("s-ct").textContent = last ? last[7].toFixed(1) + " cm" : "-";
+  $("s-ct2").textContent = ct.length ? `${rms(ct).toFixed(2)} / ${Math.max(...ct).toFixed(1)} cm` : "-";
+  $("s-eh").textContent = last ? last[8].toFixed(1) + "°" : "-";
+  $("s-eh2").textContent = eh.length ? `${rms(eh).toFixed(2)} / ${Math.max(...eh.map(Math.abs)).toFixed(1)}°` : "-";
+  $("status").innerHTML = run.ended ? (run.stop_reason ? `<span class="bad">stopped: ${run.stop_reason}</span>` : `<span class="good">finished</span>`)
+                                    : `<span class="good">● running</span>`;
+  $("end").innerHTML = run.ended && run.png ? `<a href="/logs/${run.png.split("/").pop()}" target="_blank">Open the full plot</a>
+     <span class="muted">(also on the Runs page)</span>` : "";
+  strip($("ct-strip"), pts.map(p => [p[0], p[7]]), 0, css("--accent"));
+  strip($("eh-strip"), pts.map(p => [p[0], p[8]]), null, css("--warn"));
+  drawController();
+  drawMocap(last);
+  drawDrive();
+}
+
+// ---- drive: battery (column 15) and wheel speeds (13 commanded, 14 measured) ----
+const WHEELS = ["fl", "fr", "bl", "br"];
+const wColor = i => css("--w-" + WHEELS[i]);
+const fin = v => v !== null && v !== undefined && isFinite(v);
+function drawDrive() {
+  // Battery: the lower of the two RoboClaws' readings (they share one battery).
+  const bp = pts.filter(p => p[15]).map(p => {
+    const v = Object.values(p[15]).filter(fin);
+    return [p[0], v.length ? Math.min(...v) : null, p[15]];
+  }).filter(b => b[1] !== null);
+  const sim = run.simulated;
+  $("b-body").style.display = sim ? "none" : ""; $("b-none").style.display = sim ? "" : "none";
+  const lo = batt.min_v;
+  const bcls = v => !lo ? "" : v < lo + 0.3 ? "bad" : v < lo + 1.0 ? "warn" : "good";
+  if (bp.length) {
+    const b = bp[bp.length - 1], mn = Math.min(...bp.map(x => x[1]));
+    $("b-now").innerHTML = `<span class="${bcls(b[1])}">${b[1].toFixed(2)} V</span>`;
+    $("b-each").textContent = Object.entries(b[2]).map(([k, v]) => fin(v) ? v.toFixed(1) : "?").join(" / ") + " V";
+    $("b-min").innerHTML = `<span class="${bcls(mn)}">${mn.toFixed(2)} V</span>`;
+    if (lo) $("b-limit").textContent = `The cut-off (${lo} V, roboclaw.yaml)`;
+    // Zoomed to the readings, so a 0.1 V dip is visible; the cut-off line shows once it's near.
+    strip($("b-strip"), bp.map(x => [x[0], x[1]]), mn - 0.4, css("--good"), lo, Math.max(...bp.map(x => x[1])) + 0.2);
+  } else ["b-now", "b-each", "b-min"].forEach(id => $(id).textContent = "-");
+
+  // Wheels: one card each, in the robot's layout (fl fr / bl br).
+  const wp = pts.filter(p => p[13]);
+  const last = wp[wp.length - 1];
+  $("wheels").innerHTML = WHEELS.map((w, i) => {
+    const c = last ? last[13][i] : null, m = last && last[14] ? last[14][i] : null;
+    const pos = v => 50 + 50 * Math.max(-1, Math.min(1, v / wMax));     // % across the bar
+    const fill = fin(m) ? `<i style="left:${Math.min(50, pos(m))}%;width:${Math.abs(pos(m) - 50)}%;background:${wColor(i)}"></i>` : "";
+    const tick = fin(c) ? `<s style="left:calc(${pos(c)}% - 1px)" title="commanded"></s>` : "";
+    return `<div class="wheel" style="border-left-color:${wColor(i)}">
+      <div class="name">${w.toUpperCase()}</div>
+      <div class="meas">${fin(m) ? m.toFixed(1) : "-"}</div>
+      <div class="cmd">cmd ${fin(c) ? c.toFixed(1) : "-"}</div>
+      <div class="bar">${fill}${tick}</div></div>`;
+  }).join("");
+  if (wp.length) {
+    let peak = 0, se = 0, n = 0;
+    wp.forEach(p => p[13].forEach((c, i) => {
+      if (fin(c)) peak = Math.max(peak, Math.abs(c));
+      const m = p[14] && p[14][i];
+      if (fin(c) && fin(m)) { se += (c - m) ** 2; n++; }
+    }));
+    $("w-peak").innerHTML = `<span class="${peak >= wMax * 0.99 ? "bad" : peak >= 0.8 * wMax ? "warn" : ""}">${peak.toFixed(1)}</span> of ${wMax} rad/s`;
+    $("w-err").textContent = n ? Math.sqrt(se / n).toFixed(2) + " rad/s" : "-";
+  } else { $("w-peak").textContent = "-"; $("w-err").textContent = "-"; }
+  const series = [];
+  WHEELS.forEach((w, i) => {
+    series.push({ data: wp.filter(p => fin(p[13][i])).map(p => [p[0], p[13][i]]), color: wColor(i), dash: true });
+    series.push({ data: wp.filter(p => p[14] && fin(p[14][i])).map(p => [p[0], p[14][i]]), color: wColor(i) });
+  });
+  multiStrip($("w-strip"), series);
+  $("w-legend").innerHTML = WHEELS.map((w, i) => `<span><i style="background:${wColor(i)}"></i>${w.toUpperCase()}</span>`).join("");
+}
+
+// Several lines on one strip chart, symmetric about zero (wheel speeds go both ways).
+function multiStrip(c, series) {
+  const dpr = window.devicePixelRatio || 1, r = c.getBoundingClientRect();
+  c.width = r.width * dpr; c.height = r.height * dpr;
+  const g = c.getContext("2d"), W = c.width, H = c.height, pad = 26 * dpr;
+  g.clearRect(0, 0, W, H);
+  const all = series.flatMap(s => s.data);
+  if (all.length < 2) return;
+  const T = Math.max(run.duration || 0, ...all.map(d => d[0]), 1);
+  const m = Math.max(1, ...all.map(d => Math.abs(d[1]))) * 1.05;
+  const X = t => pad + (W - pad - 4 * dpr) * t / T, Y = v => H - 14 * dpr - (H - 20 * dpr) * (v + m) / (2 * m);
+  g.strokeStyle = css("--grid-strong"); g.lineWidth = dpr;
+  g.beginPath(); g.moveTo(pad, Y(0)); g.lineTo(W, Y(0)); g.stroke();
+  g.fillStyle = css("--muted"); g.font = `${10 * dpr}px system-ui`; g.textAlign = "right";
+  g.fillText(m.toFixed(0), pad - 3 * dpr, Y(m) + 8 * dpr); g.fillText((-m).toFixed(0), pad - 3 * dpr, Y(-m));
+  g.textAlign = "center"; g.fillText(T.toFixed(0) + " s", W - 14 * dpr, H - 2 * dpr);
+  series.forEach(s => {
+    if (s.data.length < 2) return;
+    g.strokeStyle = s.color; g.lineWidth = (s.dash ? 1 : 1.5) * dpr;
+    g.setLineDash(s.dash ? [4 * dpr, 3 * dpr] : []);
+    g.beginPath(); s.data.forEach((d, i) => i ? g.lineTo(X(d[0]), Y(d[1])) : g.moveTo(X(d[0]), Y(d[1]))); g.stroke();
+  });
+  g.setLineDash([]);
+}
+
+// ---- controller settings (sent once, in the run's start packet) ----
+const GAIN_COLS = ["kp", "ki", "kd", "out_limit", "i_limit"];
+function drawController() {
+  const info = run.info || {};
+  const ov = info.overrides || {}, pre = "pid.";
+  const mark = (key, v) => (key in ov) ? `<b class="warn" title="changed with --set">${v}</b>` : v;
+  $("c-type").textContent = info.controller ? "position PID (duty to the wheels, open loop)" : "-";
+  $("c-rate").textContent = info.rate_hz ? info.rate_hz + " Hz" : "-";
+  const g = info.gains || {};
+  let html = "";
+  if (info.controller) {
+    html = `<table><tr>${GAIN_COLS.map(c => `<th>${c}</th>`).join("")}</tr><tr>` +
+      GAIN_COLS.map(c => `<td class="num">${mark(pre + c, g[c] ?? "-")}</td>`).join("") + "</tr></table>";
+  }
+  $("c-gains").innerHTML = html;
+  const n = Object.keys(ov).length;
+  $("c-note").innerHTML = n ? `<span class="warn">Highlighted</span> = changed for this run with --set: ` +
+    Object.entries(ov).map(([k, v]) => `<code>${k}=${v}</code>`).join(" ") : (info.controller ? "All values from the config files." : "");
+}
+
+// ---- OptiTrack stream health (columns 9-12 of each point) ----
+function drawMocap(last) {
+  const real = pts.filter(p => p[9] !== null && p[9] !== undefined);
+  $("m-body").style.display = run.simulated ? "none" : "";
+  $("m-none").style.display = run.simulated ? "" : "none";
+  if (run.simulated || !real.length) { if (!run.simulated) ["m-rate", "m-count", "m-gap", "m-gaps"].forEach(id => $(id).textContent = "-"); return; }
+  const now = real[real.length - 1];
+  // Rate: frames counted between the newest point and the one about 1 s earlier.
+  let j = real.length - 1;
+  while (j > 0 && now[0] - real[j - 1][0] <= 1.0) j--;
+  const dt = now[0] - real[j][0];
+  const rate = dt > 0.2 ? (now[9] - real[j][9]) / dt : NaN;
+  const rateEl = $("m-rate");
+  rateEl.textContent = isFinite(rate) ? rate.toFixed(0) + " /s" : "-";
+  rateEl.className = !isFinite(rate) ? "" : rate < 60 ? "bad" : rate < 100 ? "warn" : "good";
+  const rejPct = now[9] ? 100 * now[10] / now[9] : 0;
+  $("m-count").innerHTML = `${now[9]} / <span class="${now[10] ? "warn" : ""}">${now[10]} (${rejPct.toFixed(1)} %)</span>`;
+  const gaps = real.map(p => p[11]);
+  const worst = Math.max(...gaps);
+  const cls = v => v >= staleMs ? "bad" : v >= 100 ? "warn" : "";
+  $("m-gap").innerHTML = `<span class="${cls(now[11])}">${now[11].toFixed(0)} ms</span> / <span class="${cls(worst)}">${worst.toFixed(0)} ms</span>`;
+  const over100 = gaps.filter(v => v >= 100).length, overStop = gaps.filter(v => v >= staleMs).length;
+  $("m-gaps").innerHTML = `<span class="${over100 ? "warn" : ""}">${over100}</span> / <span class="${overStop ? "bad" : ""}">${overStop}</span>`;
+  strip($("gap-strip"), real.map(p => [p[0], p[11]]), 0, css("--good"), staleMs);
+}
+function strip(c, data, ymin, color, limit, ymax) {
+  const dpr = window.devicePixelRatio || 1, r = c.getBoundingClientRect();
+  c.width = r.width * dpr; c.height = r.height * dpr;
+  const g = c.getContext("2d"), W = c.width, H = c.height, pad = 26 * dpr;
+  g.clearRect(0, 0, W, H);
+  if (data.length < 2) return;
+  const T = Math.max(run.duration || 0, data[data.length - 1][0], 1);
+  let lo = ymin === null ? Math.min(...data.map(d => d[1]), -1) : ymin, hi = Math.max(...data.map(d => d[1]), 1);
+  if (ymax !== undefined) hi = ymax;
+  else if (limit) hi = Math.max(hi, limit * 1.1);
+  if (ymin === null) { const m = Math.max(-lo, hi); lo = -m; hi = m; }
+  const X = t => pad + (W - pad - 4 * dpr) * t / T, Y = v => H - 14 * dpr - (H - 20 * dpr) * (v - lo) / (hi - lo);
+  g.strokeStyle = css("--grid-strong"); g.lineWidth = dpr;
+  g.beginPath(); g.moveTo(pad, Y(0)); g.lineTo(W, Y(0)); g.stroke();
+  g.fillStyle = css("--muted"); g.font = `${10 * dpr}px system-ui`; g.textAlign = "right";
+  const fmt = v => Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1);
+  g.fillText(fmt(hi), pad - 3 * dpr, Y(hi) + 8 * dpr); g.fillText(fmt(lo), pad - 3 * dpr, Y(lo));
+  g.textAlign = "center"; g.fillText(T.toFixed(0) + " s", W - 14 * dpr, H - 2 * dpr);
+  if (limit) {   // dashed line at the limit (the stale-pose stop)
+    g.strokeStyle = css("--bad"); g.setLineDash([5 * dpr, 4 * dpr]);
+    g.beginPath(); g.moveTo(pad, Y(limit)); g.lineTo(W, Y(limit)); g.stroke(); g.setLineDash([]);
+  }
+  g.strokeStyle = color; g.lineWidth = 1.5 * dpr; g.beginPath();
+  data.forEach((d, i) => i ? g.lineTo(X(d[0]), Y(d[1])) : g.moveTo(X(d[0]), Y(d[1]))); g.stroke();
+}
+floor.onresize = draw;
+poll();
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+# Settings that differ between computers (the robot's Jetson, a development PC).
+#
+# To override them on one computer, copy machine.local.example.yaml to machine.local.yaml and
+# edit it (git ignores machine.local.yaml). Environment variables win over both files, e.g.:
+#     ROBOCLAW_FRONT_PORT=/dev/ttyACM1 python scripts/...
+
+mocap_server_ip: "192.168.1.100"   # the PC running Motive (OptiTrack): set this to yours
+mocap_client_ip: null               # this computer's IP on the mocap network; null = auto-detect
+
+# The two RoboClaws (config/roboclaw.yaml). Over USB each shows up as its own /dev/ttyACM*
+# port, and the numbers can SWAP between boots or replugs, which would swap the front and rear
+# wheels. So the /dev/serial/by-id/ names are used, which include each board's USB serial
+# number. Find them with: python scripts/roboclaw_test.py --scan
+roboclaw_front_port: /dev/serial/by-id/usb-Basicmicro_Inc._USB_Roboclaw_2x7A_FR-if00
+roboclaw_rear_port: /dev/serial/by-id/usb-Basicmicro_Inc._USB_Roboclaw_2x7A_Rea-if00
+  # Each board's USB serial number is set in Basicmicro Motion Studio (General Settings):
+  # front "FR", rear "Rear" (the board keeps 3 characters: "Rea"). That gives each a unique
+  # by-id name, so the cables can go in any USB socket.
+roboclaw_baud: 38400                # only used on a TTL serial line; over USB the baud is ignored

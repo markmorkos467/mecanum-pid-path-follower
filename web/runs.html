@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot Runs</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <nav><a href="/" data-page="runs">Runs</a><a href="/draw" data-page="draw">Draw</a><a href="/live" data-page="live">Live</a></nav>
+  <span class="muted">Every saved run, newest first. Tick two or more and press Compare to see what a change did.</span>
+</header>
+<main>
+  <div class="panel" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <button class="primary" id="compare">Compare selected</button>
+    <button id="none">Clear selection</button>
+    <label style="margin:0"><input type="checkbox" id="real-only"> Robot runs only</label>
+    <input type="text" id="filter" placeholder="filter (path, tag, gain...)" style="max-width:260px">
+    <span class="muted" id="count"></span>
+  </div>
+  <div class="panel" id="view-panel" style="display:none">
+    <h2 id="view-title"></h2>
+    <img class="plot" id="view">
+  </div>
+  <div class="panel" style="overflow:auto;max-height:70vh">
+    <table>
+      <thead><tr><th></th><th>When</th><th></th><th>Path</th><th>Controller and gains</th>
+        <th class="num">Cross-track RMS (cm)</th><th class="num">Max (cm)</th>
+        <th class="num">Heading drift (°)</th><th class="num">Wheels sat. (%)</th><th>Changed (--set)</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</main>
+<script src="/static/floor.js"></script>
+<script>
+nav("runs");
+const $ = id => document.getElementById(id);
+const selected = new Set(JSON.parse(localStorageGet("sel") || "[]"));
+let runs = [];
+function localStorageGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+const fmt = v => (v === undefined || v === null || isNaN(v)) ? "-" : (+v).toFixed(2);
+
+function load() { fetch("/api/runs").then(r => r.json()).then(r => { runs = r; render(); }); }
+function render() {
+  const f = $("filter").value.toLowerCase(), realOnly = $("real-only").checked;
+  const rows = runs.filter(r => (!realOnly || r.kind === "real") &&
+    (!f || JSON.stringify([r.path, r.label, r.tag, r.overrides, r.file]).toLowerCase().includes(f)));
+  $("count").textContent = `${rows.length} runs, ${selected.size} selected`;
+  $("rows").innerHTML = rows.map(r => {
+    const m = r.metrics || {}, d = new Date(r.time * 1000);
+    const ov = Object.entries(r.overrides || {}).map(([k, v]) => `${k.replace("pid.", "")}=${v}`).join(", ");
+    return `<tr class="${selected.has(r.file) ? "sel" : ""}">
+      <td>${r.comparable ? `<input type="checkbox" data-f="${r.file}" ${selected.has(r.file) ? "checked" : ""}>` : ""}</td>
+      <td class="mono">${d.toLocaleDateString()} ${d.toLocaleTimeString()}</td>
+      <td><span class="pill ${r.kind}">${r.kind}</span></td>
+      <td>${r.path || "-"}${r.tag ? ` <span class="muted">[${r.tag}]</span>` : ""}</td>
+      <td class="mono">${(r.label || "").replace(r.path || "", "").replace(/\[.*\]/, "")}</td>
+      <td class="num">${fmt(m.cross_track_rms_cm)}</td><td class="num">${fmt(m.cross_track_max_cm)}</td>
+      <td class="num">${fmt(m.heading_drift_max_deg)}</td><td class="num">${fmt(m.wheel_saturation_pct)}</td>
+      <td class="mono">${ov}${r.stop_reason ? `<div class="bad">stopped: ${r.stop_reason}</div>` : ""}</td>
+      <td>${r.png ? `<button data-png="${r.png}">Plot</button>` : ""}
+          <a href="/logs/${r.file.replace(".npz", ".csv")}" class="muted">csv</a></td></tr>`;
+  }).join("");
+}
+$("rows").addEventListener("change", e => {
+  const f = e.target.dataset.f; if (!f) return;
+  e.target.checked ? selected.add(f) : selected.delete(f);
+  localStorageSet("sel", JSON.stringify([...selected])); render();
+});
+$("rows").addEventListener("click", e => {
+  const png = e.target.dataset.png; if (!png) return;
+  show("/logs/" + png + "?t=" + Date.now(), png);
+});
+function show(src, title) {
+  $("view-panel").style.display = ""; $("view-title").textContent = title; $("view").src = src;
+  $("view-panel").scrollIntoView({ behavior: "smooth" });
+}
+$("compare").onclick = () => {
+  if (selected.size < 1) { alert("Tick the runs to compare first."); return; }
+  const files = runs.filter(r => selected.has(r.file)).map(r => r.file).reverse();   // oldest first
+  $("view-title").textContent = "Building the comparison...";
+  show("/api/compare?runs=" + encodeURIComponent(files.join(",")) + "&t=" + Date.now(),
+       "Comparison of " + files.length + " runs (open the image in a new tab to save it)");
+};
+$("none").onclick = () => { selected.clear(); localStorageSet("sel", "[]"); render(); };
+$("filter").oninput = render; $("real-only").onchange = render;
+load(); setInterval(load, 5000);
+</script>
+</body>
+</html>

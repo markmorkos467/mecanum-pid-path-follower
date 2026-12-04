@@ -1,0 +1,34 @@
+# OptiTrack (motion capture) settings. See src/hardware/optitrack.py.
+# The server and client IP addresses are per-computer, so they live in machine.yaml.
+
+# How Motive sends the stream. MUST match Motive's Streaming pane -> "Transmission Type".
+#   true  = multicast: one copy for every listener (run_real.py and the web page's live pose
+#           can both receive it). Over Wi-Fi the router may hold multicast and send it in
+#           bursts at its DTIM beacon when a device on the network is in power-save mode, so
+#           frames can arrive in clumps with gaps of 100-300 ms.
+#   false = unicast: Motive sends to this computer directly; Wi-Fi retries lost packets, but
+#           the retries DELAY frames, which gave more long gaps than multicast in our tests.
+# Frame gaps were mostly caused by the robot's own Wi-Fi adapter saving power: turn its power
+# management off (driver option, not only `iw ... power_save off`). With that, multicast lost
+# 0.4-1.4% of frames and rarely had a gap over 250 ms; safety.yaml max_stale_time covers it.
+use_multicast: true
+
+# Which rigid body in Motive is the robot (its Streaming ID). Avoid null (= the first rigid
+# body that streams): with more than one tracked object it may pick the wrong one.
+rigid_body_id: 1
+
+# Rotation from Motive's floor axes to the world frame this project uses. The SAME rotation
+# is applied to the heading, so position and heading stay in one consistent frame.
+# Motive is Y-up (its floor is the X-Z plane) and streams with "Up Axis: Z", which sends
+#   stream x = Motive X,   stream y = -Motive Z,   stream z = Motive Y (up).
+# With rotation 0 the world frame lines up with Motive:
+#   world +x = Motive +X,  world +y = Motive -Z (the robot's LEFT when it faces +X),
+#   heading 0 deg = facing Motive +X, counterclockwise (seen from above) positive.
+# (world +y can't be Motive +Z: with z up that would be a left-handed, mirrored frame.)
+frame_rotation_deg: 0.0
+
+# Extra heading correction, for when the rigid body's "forward" in Motive isn't the
+# robot's front. scripts/drive_straight.py measures this: it prints the angle between
+# the heading and the direction the robot actually drives when going forward.
+yaw_offset_deg: -0.7      # measured (0.6 m forward and back at 0.2 m/s): travel - heading =
+                          # -0.88 deg forward, -0.51 deg backward. Re-measure if the markers move.

@@ -1,0 +1,13 @@
+# An open path drawn on the web page's Draw tab. Coordinates in meters, world frame.
+# Run it:  python scripts/run_sim.py --path paths/example_open.yaml
+name: example_open
+closed: false
+points:
+- [-1.3, 1.2]
+- [1.4, 0.1]
+- [0.5, -1.3]
+- [-0.8, -0.9]
+- [-1.3, 1.2]
+speed: 0.25
+smoothing: 3.712930000000001e-05
+laps: 1

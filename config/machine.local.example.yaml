@@ -1,0 +1,7 @@
+# Copy this file to machine.local.yaml and uncomment only the lines that differ
+# on this computer. machine.local.yaml is git-ignored.
+
+# mocap_server_ip: "192.168.1.100"
+# mocap_client_ip: "192.168.1.50"
+# roboclaw_front_port: COM3
+# roboclaw_rear_port: COM4

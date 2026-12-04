@@ -1,0 +1,19 @@
+# A closed loop drawn on the web page's Draw tab. Coordinates in meters, world frame.
+# Run it:  python scripts/run_sim.py --path paths/example_loop.yaml
+name: example_loop
+closed: true
+points:
+- [1.3, 1.0]
+- [1.3, -1.3]
+- [0.4, -1.2]
+- [0.5, -0.3]
+- [-0.2, 0.8]
+- [-0.1, -0.8]
+- [-0.7, -1.1]
+- [-1.6, 0.0]
+- [-1.1, 1.6]
+- [0.8, 1.3]
+- [0.8, 0.0]
+speed: 0.5
+smoothing: 3.712930000000001e-05
+laps: 2

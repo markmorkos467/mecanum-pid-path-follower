@@ -1,0 +1,6 @@
+# Everything needed to RUN the robot. Install with:  pip install -r requirements.txt
+numpy        # arrays and linear algebra
+scipy        # splines that smooth hand-drawn paths
+pyyaml       # reads the config/*.yaml files
+pyserial     # talks to the RoboClaws over USB serial
+-e .         # installs this project's own package (the modules in src/) in editable mode

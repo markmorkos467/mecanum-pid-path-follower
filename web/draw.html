@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draw a Path</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <nav><a href="/" data-page="runs">Runs</a><a href="/draw" data-page="draw">Draw</a><a href="/live" data-page="live">Live</a></nav>
+  <span class="muted" id="cursor"></span>
+</header>
+<main class="layout">
+  <div>
+    <canvas class="floor" id="floor"></canvas>
+    <p class="muted" style="margin:8px 2px">
+      The square is the 5 x 5 m tracked floor (origin in the middle, red = +x, green = +y). Stay inside the dashed
+      orange line. The colored line is the smoothed path the robot will follow, colored by speed (blue slow, red fast);
+      the arrow at the start shows where the robot should face when you place it. The pink outline is where
+      OptiTrack sees the robot right now.
+    </p>
+  </div>
+  <div>
+    <div class="panel">
+      <h2>Draw</h2>
+      <div class="seg">
+        <button id="m-click" class="on">Click points</button>
+        <button id="m-free">Freehand</button>
+      </div>
+      <p class="muted" style="margin:8px 0 6px" id="hint">Click to add points. Drag a point to move it.</p>
+      <div class="row">
+        <button id="undo">Undo</button>
+        <button id="clear">Clear</button>
+      </div>
+      <label><input type="checkbox" id="closed"> Closed loop (return to the start)</label>
+      <label><input type="checkbox" id="snap" checked> Snap points to a 10 cm grid (click mode)</label>
+      <label>Smoothing: <span id="smooth-v"></span></label>
+      <input type="range" id="smooth" min="0" max="40" step="1" value="5">
+    </div>
+    <div class="panel">
+      <h2>Motion</h2>
+      <div class="row">
+        <div><label>Speed along the path (m/s)</label><input type="number" id="speed" step="0.05" min="0.05" max="1.0" value="0.3"></div>
+        <div><label>Laps</label><input type="number" id="laps" step="1" min="1" max="10" value="1"></div>
+      </div>
+      <p class="muted" style="margin:6px 0 0;font-size:12px">The robot drives along the path at this speed
+        (starting and stopping at rest) and the position PID pushes it sideways toward the line. The
+        heading is not controlled: the robot keeps facing roughly the way it starts.</p>
+    </div>
+    <div class="panel">
+      <h2>Preview</h2>
+      <div class="stat"><span>Length</span><b id="s-len">-</b></div>
+      <div class="stat"><span>Time</span><b id="s-time">-</b></div>
+      <div class="stat"><span>Tightest turn radius</span><b id="s-rad">-</b></div>
+      <div class="stat"><span>Start</span><b id="s-start">-</b></div>
+      <p id="warn" class="warn" style="margin:8px 0 0"></p>
+    </div>
+    <div class="panel">
+      <h2>Save</h2>
+      <div class="row">
+        <input type="text" id="name" placeholder="path name, e.g. wave">
+        <button class="primary" id="save" style="flex:0 0 auto">Save</button>
+      </div>
+      <div id="saved"></div>
+      <label>Or load a saved path / preset</label>
+      <select id="load"><option value="">-</option></select>
+    </div>
+  </div>
+</main>
+<script src="/static/floor.js"></script>
+<script>
+nav("draw");
+const floor = new Floor(document.getElementById("floor"));
+let pts = [], mode = "click", preview = null, dragging = -1, drawing = false, timer = null;
+let defaults = {};
+const $ = id => document.getElementById(id);
+
+fetch("/api/config").then(r => r.json()).then(c => {
+  floor.safety = c.safety; floor.setRoom(c.web);
+  floor.showPose({ pollMs: (c.web || {}).pose_poll_ms });
+  $("speed").value = c.path.speed; defaults = c.path;
+  redraw();
+});
+fetch("/api/paths").then(r => r.json()).then(list => {
+  window.pathList = list;
+  list.forEach((p, i) => { const o = document.createElement("option"); o.value = i;
+    o.textContent = (p.preset ? "preset: " : "") + p.name; $("load").appendChild(o); });
+});
+
+function smoothing() { const v = +$("smooth").value; return v === 0 ? 0 : 1e-5 * Math.pow(1.3, v); }
+function settings() {
+  return { points: pts, closed: $("closed").checked, smoothing: smoothing(), speed: +$("speed").value,
+           laps: +$("laps").value };
+}
+
+function setMode(m) {
+  mode = m; $("m-click").classList.toggle("on", m === "click"); $("m-free").classList.toggle("on", m === "free");
+  $("hint").textContent = m === "click" ? "Click to add points. Drag a point to move it."
+                                        : "Press and drag to draw. A new stroke replaces the old one.";
+}
+$("m-click").onclick = () => setMode("click");
+$("m-free").onclick = () => setMode("free");
+$("undo").onclick = () => { pts.pop(); changed(); };
+$("clear").onclick = () => { pts = []; changed(); };
+["closed", "speed", "laps", "smooth"].forEach(id => $(id).addEventListener("input", changed));
+$("load").onchange = () => {
+  const p = window.pathList[$("load").value]; if (!p) return;
+  pts = p.points.map(q => [q[0], q[1]]); $("closed").checked = !!p.closed;
+  if (!p.preset) { $("name").value = p.name; if (p.speed) $("speed").value = p.speed;
+    if (p.laps) $("laps").value = p.laps; }
+  if (p.preset) $("smooth").value = 0;
+  changed();
+};
+
+function snap(v) { return $("snap").checked ? Math.round(v * 10) / 10 : Math.round(v * 1000) / 1000; }
+function nearest(x, y) {
+  let best = -1, bd = 0.12;
+  pts.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[1] - y); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+const cv = floor.c;
+cv.addEventListener("pointerdown", e => {
+  const [x, y] = floor.world(e.clientX, e.clientY); cv.setPointerCapture(e.pointerId);
+  if (mode === "click") {
+    dragging = nearest(x, y);
+    if (dragging < 0) { pts.push([snap(x), snap(y)]); dragging = pts.length - 1; changed(); }
+  } else { pts = [[x, y]]; drawing = true; }
+});
+cv.addEventListener("pointermove", e => {
+  const [x, y] = floor.world(e.clientX, e.clientY);
+  $("cursor").textContent = `x ${x.toFixed(2)} m, y ${y.toFixed(2)} m`;
+  if (dragging >= 0) { pts[dragging] = [snap(x), snap(y)]; changed(true); }
+  else if (drawing) {
+    const last = pts[pts.length - 1];
+    if (Math.hypot(x - last[0], y - last[1]) > 0.03) { pts.push([x, y]); redraw(); }
+  }
+});
+cv.addEventListener("pointerup", () => {
+  if (drawing) { drawing = false; pts = thin(pts, 0.05); if ($("smooth").value < 8) $("smooth").value = 12; changed(); }
+  if (dragging >= 0) { dragging = -1; changed(); }
+});
+function thin(p, d) {   // freehand: keep points at least d apart (fewer, cleaner points for the spline)
+  const out = [p[0]];
+  for (const q of p) { const l = out[out.length - 1]; if (Math.hypot(q[0] - l[0], q[1] - l[1]) >= d) out.push(q); }
+  return out;
+}
+
+function changed(fast) {
+  $("smooth-v").textContent = smoothing() === 0 ? "off (through every point)" : smoothing().toExponential(1) + " m² per point";
+  redraw();
+  clearTimeout(timer);
+  timer = setTimeout(requestPreview, fast ? 120 : 60);
+}
+function requestPreview() {
+  if (pts.length < 2) { preview = null; stats(); redraw(); return; }
+  fetch("/api/preview", { method: "POST", body: JSON.stringify(settings()) })
+    .then(r => r.json()).then(p => { preview = p.ok ? p : null; stats(p); redraw(); });
+}
+function stats(p) {
+  if (!p || !p.ok) {
+    ["s-len", "s-time", "s-rad", "s-start"].forEach(id => $(id).textContent = "-");
+    $("warn").textContent = p && p.error ? p.error : ""; return;
+  }
+  $("s-len").textContent = p.length_m.toFixed(2) + " m";
+  $("s-time").textContent = "about " + p.duration_s.toFixed(1) + " s";
+  $("s-rad").textContent = p.max_curvature > 1e-3 ? (100 / p.max_curvature).toFixed(0) + " cm" : "straight";
+  const s = p.xy[0];
+  $("s-start").textContent = `(${s[0].toFixed(2)}, ${s[1].toFixed(2)})`;
+  $("warn").textContent = p.warning ? "Outside the safe area: " + p.warning : "";
+}
+function redraw() {
+  floor.background();
+  if (preview) {
+    const xy = preview.xy, v = preview.speed_profile, vmax = Math.max(...v, 0.01);
+    for (let i = 1; i < xy.length; i++) {
+      const k = Math.min(v.length - 1, Math.round(i * v.length / xy.length));
+      floor.line([xy[i - 1], xy[i]], heat(v[k] / vmax), 4);
+    }
+    const s = xy[0];
+    floor.robot(s[0], s[1], 0, css("--accent"));
+    floor.arrow(s[0], s[1], Math.atan2(xy[3][1] - s[1], xy[3][0] - s[0]), 0.35, css("--good"));
+  }
+  if (mode === "click" || !preview) floor.line(pts, css("--muted"), 1, [4, 4]);
+  if (mode === "click") pts.forEach((p, i) => floor.dot(p[0], p[1], i === 0 ? 6 : 4.5, i === 0 ? css("--good") : css("--path")));
+  else if (drawing) floor.line(pts, css("--path"), 2);
+}
+floor.onresize = redraw;
+
+$("save").onclick = () => {
+  const body = Object.assign(settings(), { name: $("name").value });
+  fetch("/api/save_path", { method: "POST", body: JSON.stringify(body) }).then(r => r.json()).then(r => {
+    if (!r.ok) { $("saved").innerHTML = `<p class="bad">${r.error}</p>`; return; }
+    $("saved").innerHTML = `<p class="good">Saved ${r.file}</p>
+      <div class="muted">Try it in the simulator (add <code>--live</code> to watch it on the Live page):</div><pre class="cmd">python scripts/run_sim.py --path ${r.file}</pre>
+      <div class="muted">On the robot (it drives to the path from wherever it is):</div>
+      <pre class="cmd">python scripts/run_real.py --path ${r.file}</pre>`;
+  });
+};
+setMode("click"); changed();
+</script>
+</body>
+</html>

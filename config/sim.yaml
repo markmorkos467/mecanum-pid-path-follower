@@ -1,0 +1,48 @@
+# Simulator settings. See src/sim/plant.py.
+#
+# The simulated robot deliberately differs from the model the controller uses ("model
+# mismatch"). A controller that only works when its model is perfect will fail on real
+# hardware, so the sim tests it against a slightly "wrong" robot.
+#
+# The wheels are driven OPEN LOOP (roboclaw.yaml sends duty cycle; no wheel-speed PI), so a
+# wheel turns at roughly  wheel_gain * (commanded speed - deadband)  and gets there with a lag.
+
+initial_pose:          # where the simulated robot starts when a run doesn't place it
+  x: 0.4
+  y: -0.6
+  theta_deg: 0.0
+
+substep: 0.002         # s. The plant integrates in small steps, closer to continuous-time physics than dt.
+
+# OptiTrack imperfections (turned off with --ideal)
+pose_noise_std: [0.0005, 0.0005, 0.002]   # std dev of noise on [x (m), y (m), theta (rad)]
+dropout_probability: 0.02                 # chance any given frame is missing (dead reckoning covers it)
+gap_s: 0.0             # s. Wi-Fi gaps: no frames at all for this long ...
+gap_every_s: 3.0       # s. ... every this many seconds (the real robot saw occasional 0.26 s gaps);
+                       # safety.yaml max_stale_time (0.4 s) stops the robot after a longer one.
+
+# Differences between the "real" (simulated) robot and the model (turned off with --ideal)
+mismatch:
+  # Open loop: actual wheel speed / commanded. Duty = speed / no-load top speed (38.4 rad/s), and
+  # under the robot's weight a wheel runs slower than no-load, each motor a bit differently
+  # (~10% slow, +-2% between wheels). A left (fl, bl) vs right (fr, br) difference makes the robot
+  # turn while it drives, and nothing corrects the heading: watch the heading drift.
+  # (On the floor the real robot measured an incremental gain of ~1.0 above the deadband.)
+  wheel_gain: [0.92, 0.89, 0.91, 0.90]   # [fl, fr, bl, br]
+  # Static friction: a duty below this (as a wheel speed) doesn't turn the wheel, and above it the
+  # speed is reduced by it. 1 rad/s = 5 cm/s of ground speed = 2.6% duty. The real robot measured
+  # ~2 rad/s (0.10 m/s) driving forward and more when strafing.
+  deadband_rad_s: 1.0
+  wheel_radius_scale: 1.03               # actual wheel radius / modeled radius
+  track_scale: 1.05                      # actual (lx + ly) / modeled
+  motor_time_constant: 0.11              # s. Motors take time to spin up. Fit of a first-order +
+                                         # dead-time model to a speed step test (wheels lifted):
+                                         # tau 0.109-0.115 s, dead time 0.045 s.
+  # Everything that delays the loop, lumped into one delay before the motors react: RoboClaw
+  # and motor dead time (0.045 s, above), OptiTrack + Wi-Fi (~0.02 s) and the control step.
+  # With 0.07 s the sim's Ziegler-Nichols test gives Tu = 0.64-0.68 s; the real robot measured
+  # 0.60-0.64 s at 0.3-0.6 m/s, so the delay is about right. (Ku does not transfer: the sim gives
+  # 16.3, the real robot 20-30, depending on axis and speed.)
+  command_latency: 0.07
+  wheel_speed_max_rad_s: 30.0            # the motor limit under load: ~80% of the 38.4 rad/s
+                                         # no-load speed (an estimate)

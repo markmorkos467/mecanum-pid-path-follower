@@ -1,0 +1,27 @@
+# Keyboard driving (the Drive panel on the web Live page: src/web_drive.py). See src/teleop.py.
+# No OptiTrack needed: the keys set a body velocity, which goes through the same
+# inverse kinematics as the path controller's commands, to the RoboClaws (open loop).
+
+# Body-frame speeds at speed scale 1.0. The +/- keys scale all three (0.3x to 1.5x).
+# Gentle values for driving by hand. With 48.5 mm wheels:
+speed_vx: 0.35      # m/s, W/S. Wheels ~7.2 rad/s.
+speed_vy: 0.6       # m/s, A/D. Wheels ~12.4 rad/s (strafing loses some speed to roller friction).
+speed_omega: 1.5    # rad/s, Q/E. Wheels ~7.7 rad/s.
+
+# Largest change in the command per second [vx m/s^2, vy m/s^2, omega rad/s^2]:
+# smooth starts and stops instead of jerking the motors. Space stops at once.
+accel_max: [0.8, 0.8, 3.0]
+
+# A terminal can't tell when a key is RELEASED, only that a character arrived. Holding
+# a key makes the terminal repeat it, but only after a delay (~0.25-0.6 s, set in the
+# computer's keyboard settings), then about every 30-50 ms. So:
+hold_first_s: 0.6    # a single press drives this long (bridges the repeat delay)
+hold_repeat_s: 0.15  # once the key is repeating, the robot stops this long after release
+
+rate_hz: 20          # how often commands are sent (must beat the RoboClaw serial timeout in roboclaw.yaml)
+
+# The Live page's Drive panel (src/web_drive.py). The browser knows exactly which keys
+# are held (keydown/keyup), so hold_first_s/hold_repeat_s don't apply there. Instead:
+web_deadman_s: 0.4        # stop if the page's key messages (~10/s) stop for this long
+web_idle_release_s: 120   # release the RoboClaw ports after this long with no keys held,
+                          # so run_real.py can use them

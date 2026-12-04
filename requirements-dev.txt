@@ -1,0 +1,5 @@
+# Extra tools for development and analysis (not needed on the robot itself).
+# Install with:  pip install -r requirements-dev.txt
+-r requirements.txt
+pytest       # runs the tests in tests/
+matplotlib   # plots runs (scripts/plot_run.py)

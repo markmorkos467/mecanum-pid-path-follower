@@ -1,0 +1,31 @@
+# Settings for the web pages (scripts/web.py, web/*.html).
+
+# How the floor drawing on the Draw and Live pages is turned on the screen, so the picture
+# looks like the room from the usual viewpoint. Display only: paths, logs and the
+# controller always use the world frame (config/mocap.yaml), whatever this is.
+#   0  = world +x to the right, +y up (the usual math-graph layout)
+#   90 = world +x up, +y to the LEFT (the drawing turned 90 deg counterclockwise)
+# Only rotations, never mirror flips: a mirrored drawing would show counterclockwise turns
+# as clockwise. The red +x and green +y arrows at the origin always show the real directions.
+view_rotation_deg: 90
+
+# Room landmarks drawn along the edges of the floor, to show how the grid sits in the room.
+# side: which edge of the 5 x 5 m floor, in world axes: "+x", "-x", "+y" or "-y".
+walls:
+  - {side: "-y", label: "windows"}
+
+# Fixed things on the floor to steer around, drawn as solid red circles on the Draw and Live
+# pages. Display only: the path tools and the controller don't know about them.
+# x, y: center in world meters; diameter_in: size in inches.
+obstacles:
+  - {x: -0.63, y: -1.48, diameter_in: 9}    # floor fixture
+  - {x: -0.51, y: 1.58, diameter_in: 9}     # floor fixture
+
+# Live robot position on the Draw and Live pages (src/web_pose.py). web.py opens its own
+# OptiTrack listener for this, ONLY when mocap.yaml use_multicast is true (with unicast it would
+# steal frames from run_real.py). Pages ask for the pose 10 times a second while they're visible.
+pose_idle_stop_s: 60     # close the listener after this long with no page asking
+pose_retry_s: 5          # if OptiTrack can't be opened, try again after this long
+pose_stale_s: 0.5        # older than this = tracking lost: the robot is drawn grey
+pose_poll_ms: 100        # how often the pages ask (10 Hz is plenty for watching)
+pose_trail_s: 30         # Live page: dotted trail of where the robot went in the last this-many seconds

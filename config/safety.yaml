@@ -1,0 +1,17 @@
+# The workspace and safety limits. Used by loop.py (hard stop) and the path checks.
+
+# The 5 m x 5 m floor area in the world (OptiTrack) frame, with the origin (0, 0) in the
+# MIDDLE of the floor. If Motive's ground plane is set again, check that the robot standing
+# in the middle reads about (0, 0), or move the presets in path.yaml and sim.yaml's start.
+# Axes: world +x = Motive +X, world +y = Motive -Z (see config/mocap.yaml).
+x_min: -2.5
+x_max: 2.5
+y_min: -2.5
+y_max: 2.5
+
+stop_margin: 0.15    # meters. loop.py stops the motors if the robot actually gets this close to an edge.
+
+max_stale_time: 0.4      # seconds. Stop if no new OptiTrack frame arrives for this long
+                         # (marker occlusion, network drop, Motive crash, ...). Until then the
+                         # estimator dead-reckons from the wheel encoders. 0.25 s stopped runs on
+                         # occasional Wi-Fi gaps; 0.4 s gave about 1 stale stop in 100 runs.

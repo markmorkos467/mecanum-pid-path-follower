@@ -1,0 +1,57 @@
+# Motor drivers: two Basicmicro RoboClaw 2x7A (2 channels each, 7 A continuous per channel).
+#
+# Read by src/hardware/roboclaw_actuator.py (packet-serial driver: hardware/roboclaw.py).
+# Check the controllers with: python scripts/roboclaw_test.py --scan / --info
+#
+# Each RoboClaw runs 2 motors. Wheel order everywhere in this project is fl, fr, bl, br.
+# The serial ports are per-computer, so they live in machine.yaml (roboclaw_*_port).
+
+controllers:
+  front:
+    address: 0x80     # packet-serial address (128), set in Motion Studio
+    m1: fl
+    m2: fr
+  rear:
+    address: 0x80     # Both are 0x80 (factory default). Over USB each RoboClaw has its own
+                      # port, so the address doesn't need to differ. Change it (Motion Studio, and
+                      # here) only if both ever share ONE TTL serial line.
+    m1: br
+    m2: bl
+
+# Flip a wheel's direction in software so that +speed = the wheel rolls the robot FORWARD.
+# The left and right motors face opposite ways, so one side needs flipping. On this robot the
+# left channels (FL on the front board, BL on the rear) are reversed IN THE ROBOCLAWS instead
+# (Motion Studio: "reverse motor" AND "reverse encoder", saved with Write Settings), so every
+# channel gives +duty -> wheel forward -> encoder count up, and nothing is inverted here.
+# If a board is reset or replaced, set those options again, or invert the wheels here.
+invert: {fl: false, fr: false, bl: false, br: false}
+
+# Encoders (see robot.yaml: encoder_counts_per_rev, which must match).
+encoder_counts_per_rev: 360     # measured: 5 counted wheel turns -> 1792 counts
+
+# QPPS: encoder counts per second at full speed (100% duty, no load); duty = speed / this.
+# No-load: 38.4 rad/s / (2 pi) * 360 = 2200. Measured with the wheels lifted at 12.1-12.2 V
+# (scripts/roboclaw_test.py --current):
+#   100% fwd: FL 38.4  FR 37.9  BL 38.5  BR 37.8 rad/s   (= 2160-2210 counts/s)
+#    70% fwd: FL 26.6  FR 26.3  BL 27.4  BR 26.3 rad/s
+# A wheel that reads well below the others at 100% duty is dragging, or its encoder magnet is
+# not seated (both happened during bring-up). The RoboClaw's current reading is not reliable
+# below ~1 A, so the speed at 100% duty is the better drag check.
+qpps: 2200
+
+# How wheel speeds reach the motors: OPEN LOOP duty cycle, always (there is no inner
+# wheel-speed loop in this project). duty = speed / top speed, with top speed = qpps above
+# converted to rad/s (38.4 rad/s). The real speed then depends on the load and the battery;
+# the position PID corrects whatever is left. The encoders are still READ every step: for the
+# logs (command vs measured) and for dead reckoning when an OptiTrack frame is missing.
+# (Velocity PI gains stored in the boards are not used by duty commands.)
+
+# Safety. The RoboClaw has a serial timeout (Motion Studio -> "Serial Timeout"): if no
+# command arrives in this time, it stops the motors. roboclaw_actuator.py also sends this
+# value to both controllers when it connects.
+serial_timeout_s: 0.2           # 10 control steps at 50 Hz
+
+# Battery limits for the main power input (the RoboClaw stops the motors outside them).
+# Set them in Motion Studio -> "Battery Settings"; listed here so the Python side can warn.
+main_battery_min_v: 10.0
+main_battery_max_v: 13.0

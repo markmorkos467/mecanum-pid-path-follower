@@ -1,0 +1,4 @@
+# Tells pip which tool builds this package (setuptools). The project settings are in setup.cfg.
+[build-system]
+requires = ["setuptools>=40.8.0", "wheel"]
+build-backend = "setuptools.build_meta"

@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+logs/
+config/machine.local.yaml
+*.egg-info/
+.pytest_cache/
+build/
+# OptiTrack NatNet SDK files: licensed by NaturalPoint, added locally (see sensing/README.md)
+sensing/NatNetClient.py
+sensing/MoCapData.py
+sensing/DataDescriptions.py
